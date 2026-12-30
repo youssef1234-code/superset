@@ -19,6 +19,7 @@
 
 from datetime import datetime, timezone
 from decimal import Decimal
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -756,6 +757,40 @@ def test_chart_dataframe_decimal_fallback(
     df = Database.load_into_dataframe(database, description, [(v,) for v in values])
 
     assert df["value"].tolist() == expected
+
+
+@pytest.mark.parametrize(
+    "values, expected",
+    [
+        ([15, Decimal("2.5"), None], [15, Decimal("2.5"), None]),
+        ([2**53, Decimal("2.5")], ["9007199254740992", "2.5"]),
+        (["15", "2.5"], ["15", "2.5"]),
+    ],
+    ids=["numbers", "integer-beyond-js-range", "text"],
+)
+def test_chart_dataframe_mixed_integers_and_decimals(
+    mocker: MockerFixture, values: list[Any], expected: list[Any]
+) -> None:
+    """
+    Oracle returns whole NUMBER values as ``int`` and the others as ``Decimal``, a
+    mix PyArrow can't type. Charts keep it numeric, while SQL Lab shows the values
+    as the database returned them.
+    """
+    from superset.dataframe import df_to_records
+    from superset.models.core import Database
+
+    database = mocker.Mock(db_engine_spec=BaseEngineSpec)
+    description = [("value", None, None, None, None, None, True)]
+    data = [(value,) for value in values]
+
+    df = Database.load_into_dataframe(database, description, data)
+    assert df["value"].tolist() == expected
+
+    result_set = SupersetResultSet(data, description, BaseEngineSpec)  # type: ignore
+    records = df_to_records(result_set.to_pandas_df(), convert_decimals=True)
+    assert [record["value"] for record in records] == [
+        None if value is None else str(value) for value in values
+    ]
 
 
 def test_time_of_day_column_is_not_temporal() -> None:

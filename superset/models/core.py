@@ -95,6 +95,7 @@ from superset_core.common.models import Database as CoreDatabase
 
 from superset import db, db_engine_specs, is_feature_enabled
 from superset.commands.database.exceptions import DatabaseInvalidError
+from superset.common.utils.dataframe_utils import restore_mixed_numbers
 from superset.constants import (
     EMBEDDED_CREDENTIALS_KEY,
     LRU_CACHE_MAX_SIZE,
@@ -1939,7 +1940,9 @@ class Database(CoreDatabase, AuditMixinNullable, ImportExportMixin):  # pylint: 
             description,
             self.db_engine_spec,
         )
-        return result_set.to_pandas_df()
+        df = result_set.to_pandas_df()
+        restore_mixed_numbers(df, data)
+        return df
 
     def compile_sqla_query(
         self,

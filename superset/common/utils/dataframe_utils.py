@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import Collection
+from decimal import Decimal
 from typing import Any, Literal, TYPE_CHECKING
 
 import pandas as pd
@@ -83,6 +84,28 @@ def df_columns_to_num(df: pd.DataFrame, columns: Collection[str]) -> None:
             converted = pd.to_numeric(df[col], errors="coerce")
             if converted.notna().eq(df[col].notna()).all():
                 df[col] = converted
+
+
+def restore_mixed_numbers(df: pd.DataFrame, data: list[tuple[Any, ...]]) -> None:
+    """
+    Restore, in place, text columns whose values were integers and decimals.
+
+    Oracle returns the whole values of a ``NUMBER`` column as ``int`` and the others
+    as ``Decimal``. PyArrow can't type some of those mixes, like
+    ``[15, Decimal("2.5")]``, so ``SupersetResultSet`` turns the column into text.
+    Columns with an integer beyond ``JS_MAX_INTEGER`` stay text, which keeps all of
+    its digits in the browser.
+    """
+    for i, (col, dtype) in enumerate(df.dtypes.items()):
+        if not isinstance(dtype, pd.StringDtype):
+            continue
+        values = [row[i] for row in data]
+        if {type(value) for value in values if value is not None} != {int, Decimal}:
+            continue
+        if all(abs(value) <= JS_MAX_INTEGER for value in values if type(value) is int):
+            df[col] = [
+                Decimal(value) if type(value) is int else value for value in values
+            ]
 
 
 INT64_RANGE = (-(2**63), 2**63 - 1)
